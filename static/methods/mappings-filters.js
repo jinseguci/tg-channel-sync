@@ -51,7 +51,7 @@
     },
     useMapping(item) {
       if (this.syncStatus.is_syncing || this.syncStarting) return this.showToast("请等待当前任务结束");
-      Object.assign(this.syncForm, { mode: "api", sync_comments: "0", source_type: item.source_type || "channel",
+      Object.assign(this.syncForm, { mode: "api", sync_comments: "0", comment_only: "0", source_type: item.source_type || "channel",
         source_id: item.source_type === "saved" ? "" : String(item.source_id),
         target_id: item.target_type === "saved" ? "" : String(item.target_id), target_type: item.target_type, force_send: "0" });
       this.selectWorkspace("history");

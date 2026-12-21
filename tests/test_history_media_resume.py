@@ -172,7 +172,10 @@ class HistoryMediaResumeTests(unittest.IsolatedAsyncioTestCase):
         app = SimpleNamespace(
             get_media_group=AsyncMock(return_value=[object(), *selected, object()]),
             resolve_peer=AsyncMock(return_value=raw.types.InputPeerChannel(channel_id=456, access_hash=0)),
-            invoke=AsyncMock(return_value=SimpleNamespace(updates=[], users=[], chats=[])),
+            invoke=AsyncMock(return_value=SimpleNamespace(updates=[
+                raw.types.UpdateMessageID(random_id=2, id=501),
+                raw.types.UpdateMessageID(random_id=1, id=500),
+            ], users=[], chats=[])),
             rnd_id=Mock(side_effect=[1, 2]),
             parser=SimpleNamespace(parse=AsyncMock(side_effect=lambda text: {"message": text, "entities": None})),
         )
@@ -193,7 +196,7 @@ class HistoryMediaResumeTests(unittest.IsolatedAsyncioTestCase):
         with patch(f"{sdk_utils}.get_input_media_from_file_id", side_effect=media_from_file_id) as resolve_media, \
              patch(f"{sdk_utils}.parse_text_entities", AsyncMock(return_value={"message": "quoted", "entities": None})), \
              patch(f"{sdk_utils}.get_reply_to", AsyncMock(return_value=raw.types.InputReplyToMessage(reply_to_msg_id=602))) as reply, \
-             patch(f"{sdk_utils}.parse_messages", AsyncMock(return_value=sent)):
+             patch(f"{sdk_utils}.parse_messages", AsyncMock(return_value=sent[::-1])):
             result = await history._copy_selected_api_media_group(
                 app, selected, chat_id=-100456, from_chat_id=-100123, message_id=99,
                 captions=["selected photo", "selected video"], has_spoilers=[True, True],
@@ -214,6 +217,16 @@ class HistoryMediaResumeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([call.kwargs["file_id"] for call in resolve_media.call_args_list], ["photo-99", "video-101"])
         self.assertEqual(rpc.reply_to.reply_to_msg_id, 602)
         self.assertEqual(reply.await_args.kwargs["quote_text"], "quoted")
+
+    async def test_album_missing_confirmations_require_unique_media(self):
+        def photo(mid, key):
+            return SimpleNamespace(id=mid, photo=SimpleNamespace(file_unique_id=key))
+        group = [photo(1, "a"), photo(2, "b")]
+        returned = [photo(102, "b"), photo(101, "a")]
+        with patch.object(history.CopyMediaGroup, "copy_media_group", AsyncMock(return_value=returned)):
+            self.assertEqual(await history._copy_selected_api_media_group(None, group), returned[::-1])
+            returned[0].photo.file_unique_id = "a"
+            self.assertEqual(await history._copy_selected_api_media_group(None, group), [])
 
     async def test_disabled_media_type_is_excluded_without_expanding_album(self):
         inventory = [message(98, "album"), message(99, "album", "video"),

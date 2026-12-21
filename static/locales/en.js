@@ -1,5 +1,6 @@
 window.TgcsLocales = window.TgcsLocales || {};
 window.TgcsLocales.en = {
+  "只补评论（仅检查已备份的帖子，不发送正文）": "Comments only (check backed-up posts without sending channel posts)",
   "备份帖子评论": "Back up post comments",
   "仅限已绑定讨论群的频道。重跑会补齐范围内旧帖的新评论。": "Both channels need linked discussion groups. Rerun the same range to include new comments on older posts.",
   "评论由登录账号发到目标讨论群，群成员可见。请确认群权限和发送身份。": "Your signed-in account posts comments in the destination group. Check who can see them and your posting identity.",

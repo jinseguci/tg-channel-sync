@@ -56,6 +56,7 @@ const SyncPanel = {
           <label class="choice-card"><input type="checkbox" v-model="form.sync_comments" true-value="1" false-value="0" @change="form.force_send='0'"><span class="choice-copy-inline"><span class="choice-title">{{ $t('备份帖子评论') }}</span><span class="choice-description">{{ $t('仅限已绑定讨论群的频道。重跑会补齐范围内旧帖的新评论。') }}</span></span></label>
           <div v-if="commentsEnabled" class="form-stack">
             <p class="inline-warning">{{ $t('评论由登录账号发到目标讨论群，群成员可见。请确认群权限和发送身份。') }}</p>
+            <label class="identity-option"><input type="checkbox" v-model="form.comment_only" true-value="1" false-value="0">{{ $t('只补评论（仅检查已备份的帖子，不发送正文）') }}</label>
             <label class="identity-option"><input type="checkbox" v-model="form.comment_media" true-value="1" false-value="0">{{ $t('包含评论中的媒体和文件') }}</label>
             <label class="identity-option"><input type="checkbox" v-model="form.comment_replies" true-value="1" false-value="0">{{ $t('保留评论间的回复关系') }}</label>
             <label class="identity-option"><input type="checkbox" v-model="form.comment_attribution" true-value="1" false-value="0">{{ $t('在文字或说明中附上原作者昵称和时间') }}</label>

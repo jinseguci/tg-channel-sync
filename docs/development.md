@@ -74,4 +74,6 @@ python scripts/build_release.py
 
 ## 发布流程
 
-[GitHub Actions](../.github/workflows/release.yml) 在推送版本标签后执行 Windows / Linux 测试、构建、冒烟验证和 Release 发布。版本号、标签与[发布说明](releases/)应保持一致。
+评论备份版单独发布 Windows x64 便携包。程序版本为 `v0.6.2-comments.2` 时，Git 标签为 `comments-v0.6.2-2`。从同一提交构建并验证 ZIP，核对两个 README 中的下载链接和[发布说明](releases/)，再将 ZIP 和校验值发布到该标签的 Release。不要上传配置、登录会话或数据库。
+
+上游原生双平台发行使用 `v*` 标签触发 [GitHub Actions](../.github/workflows/release.yml)，要求标签与 `VERSION` 相同，并检查 Windows 和 Linux 两份压缩包。评论备份版标签不会触发该流程。

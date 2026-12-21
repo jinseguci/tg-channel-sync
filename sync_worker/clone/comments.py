@@ -52,6 +52,10 @@ async def _read(action, label, msg_id=0):
     raise asyncio.CancelledError
 
 
+class _MissingDiscussion(ValueError):
+    pass
+
+
 async def _discussion_root(app, channel, post_id, expected_group, *, target=False):
     # 新帖的自动转发可能晚于频道发送回包。绝不退化为向群聊直接发消息。
     peer = await _read(lambda: app.resolve_peer(channel), "解析频道", post_id)
@@ -65,7 +69,7 @@ async def _discussion_root(app, channel, post_id, expected_group, *, target=Fals
                 raise IndexError
         except (MsgIdInvalid, IndexError) as exc:
             if not target or attempt == 2:
-                raise ValueError(f"帖子 {channel}/{post_id} 没有可用的讨论串，请检查发帖时是否已绑定讨论群") from exc
+                raise _MissingDiscussion(f"帖子 {channel}/{post_id} 没有可用的讨论串") from exc
             await asyncio.sleep(attempt + 1)
             continue
         if utils.get_peer_id(root.peer_id) != expected_group or root.id <= 0:
@@ -108,6 +112,7 @@ class CommentBackup:
     def __init__(self, app, source, target, settings, delay, options):
         self.app, self.source, self.target = app, source, target
         self.settings, self.delay = settings, delay
+        self.only = options.get("only", False)
         self.media = options.get("media", True)
         self.replies = options.get("replies", True)
         self.attribution = options.get("attribution", False)
@@ -150,6 +155,9 @@ class CommentBackup:
             info = getattr(getattr(post, "raw", None), "replies", None)
             if not getattr(info, "comments", False) or not info.replies:
                 continue
+            if self.only and await db.get_message_delivery(self.source, post.id, self.target):
+                await db.add_log("WARNING", f"帖子 {post.id} 的正文发送结果待确认，已跳过补评论")
+                return
             target_post = await db.get_target_msg_id(self.source, post.id, self.target)
             if not target_post:
                 continue
@@ -157,7 +165,7 @@ class CommentBackup:
             try:
                 if info.channel_id and utils.get_channel_id(info.channel_id) != self.src_group:
                     raise ValueError("该帖原讨论群与当前绑定的讨论群不一致")
-                await self._copy_thread(post.id, target_post)
+                await self._copy_thread(post.id, target_post, group)
             except (SyncMappingPersistenceError, SyncDeliveryPendingError, SyncNetworkRetryExhaustedError):
                 raise
             except Exception as exc:
@@ -169,11 +177,57 @@ class CommentBackup:
                 self._publish()
             break
 
-    async def _copy_thread(self, post_id, target_post):
+    async def _target_root(self, target_post, group):
+        try:
+            return await _discussion_root(self.app, self.target, target_post, self.dst_group, target=True)
+        except _MissingDiscussion:
+            if len(group) < 2 or not group[0].media_group_id:
+                raise
+
+        # 旧版按回包顺序落库，映射可能指向相册内没有评论入口的成员。
+        # 只检查已有映射，核对目标频道和实际相册 ID，绝不按相邻编号猜测。
+        ids = set()
+        for item in group:
+            if item.media_group_id != group[0].media_group_id:
+                continue
+            if await db.get_message_delivery(self.source, item.id, self.target):
+                continue
+            mapped = await db.get_target_msg_id(self.source, item.id, self.target)
+            if mapped:
+                ids.add(mapped)
+        if target_post not in ids or len(ids) < 2:
+            raise _MissingDiscussion(f"目标帖 {target_post} 没有其他已确认的相册映射")
+        messages = await _read(
+            lambda: self.app.get_messages(self.target, message_ids=sorted(ids), replies=0),
+            "核对目标相册", target_post,
+        )
+        members = {m.id: m for m in messages if m and not m.empty and m.id in ids
+                   and m.chat and m.chat.id == self.target}
+        album = getattr(members.get(target_post), "media_group_id", None)
+        if not album:
+            raise _MissingDiscussion(f"无法确认目标帖 {target_post} 所属相册")
+        candidates = []
+        for mid, member in members.items():
+            if mid == target_post or member.media_group_id != album:
+                continue
+            info = getattr(getattr(member, "raw", None), "replies", None)
+            if info and info.channel_id and utils.get_channel_id(info.channel_id) != self.dst_group:
+                continue
+            candidates.append((not getattr(info, "comments", False), mid))
+        for _, mid in sorted(candidates):
+            try:
+                root = await _discussion_root(self.app, self.target, mid, self.dst_group)
+            except _MissingDiscussion:
+                continue
+            await db.add_log("INFO", f"已定位目标相册评论入口：{target_post} → {mid}")
+            return root
+        raise _MissingDiscussion(f"目标相册 {target_post} 未找到可核实的讨论串，未发送评论")
+
+    async def _copy_thread(self, post_id, target_post, group):
         from .process import group_messages
 
         source_root = await _discussion_root(self.app, self.source, post_id, self.src_group)
-        target_root = await _discussion_root(self.app, self.target, target_post, self.dst_group, target=True)
+        target_root = await self._target_root(target_post, group)
         key = (self.src_group, source_root, self.dst_group, target_root)
         last_id = await db.get_comment_checkpoint(*key)
         comments = await _load_thread(self.app, self.src_group, source_root, last_id)

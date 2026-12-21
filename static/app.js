@@ -101,6 +101,7 @@ const app = createApp({
         json_source_username: "",
         json_media_group_window_seconds: 3,
         sync_comments: "0",
+        comment_only: "0",
         comment_media: "1",
         comment_replies: "1",
         comment_attribution: "0",

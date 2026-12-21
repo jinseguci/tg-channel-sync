@@ -149,6 +149,79 @@ class CommentTests(IsolatedAsyncioTestCase):
         self.assertEqual(len(self.discussions), 2)
         self.assertEqual(self.sent[0]["reply_to_message_id"], 80)
 
+    async def old_album(self):
+        self.posts[0].media_group_id = 7
+        self.posts.append(post(2))
+        self.posts[1].media_group_id = 7
+        self.posts[1].raw.replies = None
+        for i in (1, 2):
+            await db.save_msg_mapping(SOURCE, i, TARGET, 103 - i)
+        members = [post(102), post(101)]
+        for member in members:
+            member.chat.id = TARGET
+            member.media_group_id = 42
+        members[0].raw.replies = None
+        members[1].raw.replies.channel_id = 44
+        members[1].raw.replies.replies = 0
+        self.app.get_messages = AsyncMock(return_value=members)
+
+        def page(query):
+            if isinstance(query, raw.functions.messages.GetDiscussionMessage) and query.msg_id == 102:
+                raise comments.MsgIdInvalid()
+            return self.page(query)
+
+        self.app.invoke.side_effect = page
+        return members
+
+    async def test_old_album_recovers_without_reposting_or_overwriting(self):
+        await self.old_album()
+        # 有一条评论已发出，但任务在推进断点前停止。
+        with db.comment_thread_scope(80):
+            await db.save_msg_mapping(SRC_GROUP, 51, DST_GROUP, 99)
+        first = await self.run_backup(only=True)
+        self.assertEqual(first["sent"], 1, (first, await db.get_all_sys_logs()))
+        self.assertEqual(first["comments"]["skipped"], 1)
+        self.assertEqual(self.sent[0]["message_id"], 52)
+        self.assertEqual(self.sent[0]["reply_to_message_id"], 99)
+        self.assertEqual(self.sent[0]["chat_id"], DST_GROUP)
+        self.app.get_messages.assert_awaited_once_with(TARGET, message_ids=[101, 102], replies=0)
+        self.assertEqual(await db.get_target_msg_id(SOURCE, 1, TARGET), 102)
+        self.assertEqual(await db.get_comment_checkpoint(SRC_GROUP, 50, DST_GROUP, 80), 52)
+        self.assertEqual((await self.run_backup())["sent"], 0)
+        self.assertEqual(len(self.sent), 1)
+
+    async def test_old_album_rejects_unrelated_or_unmapped_members(self):
+        members = await self.old_album()
+        other = post(999)
+        other.chat.id, other.media_group_id = TARGET, 42
+        other.raw.replies.channel_id = 44
+        members.append(other)
+        for group, chat in [(43, TARGET), (42, SOURCE)]:
+            members[1].media_group_id, members[1].chat.id = group, chat
+            result = await self.run_backup(only=True)
+            self.assertEqual(result["comments"]["failed_batches"], 1)
+        self.assertFalse(self.sent)
+        self.assertNotIn((22, 999), self.discussions)
+        self.assertNotIn((22, 101), self.discussions)
+
+    async def test_comments_only_no_new_posts_or_uncertain_deliveries(self):
+        self.posts.append(post(2))
+        await db.prepare_message_delivery(SOURCE, TARGET, [2])
+        result = await self.run_backup(only=True)
+        self.assertEqual(result["sent"], 0)
+        self.assertEqual(result["skipped"], 2)
+        self.assertTrue(await db.get_message_delivery(SOURCE, 2, TARGET))
+        self.assertIsNone(await db.get_target_msg_id(SOURCE, 1, TARGET))
+        self.assertFalse(self.sent)
+        self.assertFalse(self.discussions)
+
+    async def test_old_album_missing_target_root_never_posts_in_plain_group(self):
+        members = await self.old_album()
+        members[1].raw.replies.channel_id = 55
+        result = await self.run_backup()
+        self.assertEqual(result["comments"]["failed_batches"], 1)
+        self.assertFalse(self.sent)
+
     async def test_media_filter_album_and_later_backfill(self):
         await db.save_msg_mapping(SOURCE, 1, TARGET, 101)
         images = [media(53, 7), media(54, 7), media(55)]
@@ -260,7 +333,8 @@ class CommentTests(IsolatedAsyncioTestCase):
         params = dict(mode="api", target_type="channel", source_id=str(SOURCE), target_id=str(TARGET),
                       sender="user", delay=.5, start_id=1, end_id=2, json_path="", json_source_username="",
                       force_send="0", hash_perturb="0", clone_fallback_to_user="1", sync_comments=True)
-        for change in ({"mode": "clone"}, {"target_type": "saved"}, {"source_type": "private"}, {"force_send": "1"}):
+        for change in ({"comment_only": True, "sync_comments": False}, {"mode": "clone"},
+                       {"target_type": "saved"}, {"source_type": "private"}, {"force_send": "1"}):
             bg = BackgroundTasks()
             result = await route.start_sync(bg, **(params | change))
             self.assertEqual(result["status"], "error")
@@ -272,4 +346,9 @@ class CommentTests(IsolatedAsyncioTestCase):
             result = await route.start_sync(bg, **params, comment_media=False, comment_attribution=True)
             self.assertEqual(result["status"], "success", result)
             await bg()
-        self.assertEqual(worker.await_args.kwargs["comment_options"], dict(media=False, attribution=True, replies=True))
+            self.assertEqual(worker.await_args.kwargs["comment_options"], dict(media=False, attribution=True, replies=True))
+            bg = BackgroundTasks()
+            result = await route.start_sync(bg, **params, comment_only=True)
+            self.assertEqual(result["status"], "success", result)
+            await bg()
+            self.assertTrue(worker.await_args.kwargs["comment_options"]["only"])

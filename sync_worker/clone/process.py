@@ -5,6 +5,7 @@ import os
 from aiogram.types import FSInputFile
 from aiogram.types import InputMediaVideo as AioVideo
 from aiogram.types import ReplyParameters
+from pyrogram import raw
 from pyrogram.enums import ParseMode
 from pyrogram.errors import BadRequest, Forbidden
 from pyrogram.methods.messages.copy_media_group import CopyMediaGroup
@@ -180,6 +181,16 @@ class _SelectedMediaGroupClient:
     def __init__(self, app, group):
         self._app = app
         self._group = group
+        self.ordered_ids = None
+
+    async def invoke(self, query, *args, **kwargs):
+        result = await self._app.invoke(query, *args, **kwargs)
+        if isinstance(query, raw.functions.messages.SendMultiMedia):
+            # Updates 中的新消息不保证按相册顺序排列。用每项的 random_id 对应服务器 ID。
+            confirmations = {u.random_id: u.id for u in result.updates
+                             if isinstance(u, raw.types.UpdateMessageID)}
+            self.ordered_ids = [confirmations.get(m.random_id) for m in query.multi_media]
+        return result
 
     def __getattr__(self, name):
         return getattr(self._app, name)
@@ -191,7 +202,31 @@ class _SelectedMediaGroupClient:
 async def _copy_selected_api_media_group(app, group, **kwargs):
     # 单次调用使用独立视图，不修改共享 Client；SDK 只能看到选中的相册成员。
     # copy_media_group 的 file_id 路径会正确传递 spoiler，send_media_group 当前不会。
-    return await CopyMediaGroup.copy_media_group(_SelectedMediaGroupClient(app, group), **kwargs)
+    client = _SelectedMediaGroupClient(app, group)
+    sent = await CopyMediaGroup.copy_media_group(client, **kwargs)
+    if not sent or any(not getattr(m, "id", None) for m in sent):
+        return []
+    by_id = {m.id: m for m in sent}
+    ids = client.ordered_ids or []
+    if len(ids) == len(sent) == len(group) == len(by_id) and set(ids) == set(by_id):
+        return [by_id[i] for i in ids]
+
+    # 缺少完整确认时，仅接受能通过媒体唯一标识一一匹配的回包。
+    # 返回空列表交给 _confirm_media_group 拦截重发，绝不按回包位置猜测。
+    def media_key(message):
+        for kind in ("photo", "video", "document", "audio"):
+            key = getattr(getattr(message, kind, None), "file_unique_id", None)
+            if key:
+                return kind, key
+
+    keys = [media_key(m) for m in group]
+    by_media = {media_key(m): m for m in sent}
+    if (None not in keys and len(keys) == len(sent) == len(by_media)
+            and set(keys) == set(by_media)):
+        ordered = [by_media[key] for key in keys]
+        if all(confirmed is None or confirmed == msg.id for confirmed, msg in zip(ids, ordered)):
+            return ordered
+    return []
 
 
 def _build_api_media_group_copy_kwargs(
@@ -1330,6 +1365,8 @@ async def process_master_sync(
             )
             if comments:
                 summary += f" | 其中评论成功 {comments['sent']}，失败 {comments['failed']}，异常讨论串 {comments['failed_batches']}"
+            if comment_options and comment_options.get("only"):
+                summary += " | 只补评论，未发送正文"
             if error:
                 summary += f" | {error}"
             await db.add_log("INFO" if result["status"] in {"completed", "stopped"} else "ERROR", summary)
@@ -1408,6 +1445,13 @@ async def _run_master_sync(
             ):
                 if sync_state["stop_requested"]:
                     break
+                if comments and comments.only:
+                    # 补评论时正文永远不进入发送路径，即使源范围内混有未同步的帖子。
+                    sync_state["current"] += len(group)
+                    sync_state["skipped"] += len(group)
+                    outcome.record(SYNC_RESULT_SKIPPED, len(group))
+                    await comments.after_post(group)
+                    continue
                 if len(group) == 1:
                     result = await sync_single_message(
                         mode,

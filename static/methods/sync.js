@@ -7,6 +7,7 @@
     const source_type = ['saved', 'private'].includes(value.source_type) ? value.source_type : 'channel';
     const comments = {
       sync_comments: value.sync_comments === '1' ? '1' : '0',
+      comment_only: value.comment_only === '1' ? '1' : '0',
       comment_media: value.comment_media === '0' ? '0' : '1',
       comment_replies: value.comment_replies === '0' ? '0' : '1',
       comment_attribution: value.comment_attribution === '1' ? '1' : '0',
@@ -79,6 +80,7 @@
           submitted.sync_comments = '0';
         }
         if (submitted.sync_comments === '1') submitted.force_send = '0';
+        else submitted.comment_only = '0';
         const payload = api.buildFormData(submitted, {
           valueTransform(value, key) {
             return value || (key === "start_id" || key === "end_id" ? "0" : "");

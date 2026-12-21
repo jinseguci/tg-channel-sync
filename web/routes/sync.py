@@ -84,9 +84,12 @@ async def start_sync(
     source_type: Annotated[Literal["channel", "saved", "private"], Form()] = "channel",
     sync_comments: Annotated[bool, Form()] = False,
     comment_attribution: Annotated[bool, Form()] = False,
+    comment_only: Annotated[bool, Form()] = False,
     comment_media: Annotated[bool, Form()] = True,
     comment_replies: Annotated[bool, Form()] = True,
 ):
+    if comment_only and not sync_comments:
+        return {"status": "error", "message": "只补评论需要开启备份帖子评论"}
     if sync_comments:
         if mode != "api" or source_type != "channel" or target_type != "channel":
             return {"status": "error", "message": "评论备份仅支持频道之间的 API 复制"}
@@ -183,7 +186,8 @@ async def start_sync(
         target_type,
         account=account, owner=owner,
         **({"comment_options": {"media": comment_media, "replies": comment_replies,
-                                 "attribution": comment_attribution}} if sync_comments else {}),
+                                 "attribution": comment_attribution,
+                                 **({"only": True} if comment_only else {})}} if sync_comments else {}),
         **({"json_data": json_data} if mode == "json" else {}),
     )
 

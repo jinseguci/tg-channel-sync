@@ -28,8 +28,31 @@ class ReleaseWorkflowTests(unittest.TestCase):
         dockerignore = (PROJECT_ROOT / ".dockerignore").read_text(encoding="utf-8")
         self.assertIn("dist-release/", dockerignore)
 
-    def test_current_release_docs_describe_native_downloads_without_legacy_packages(self):
+    def test_comment_release_uses_its_own_tag_and_windows_archive(self):
         version = (PROJECT_ROOT / "VERSION").read_text(encoding="utf-8").strip()
+        self.assertRegex(version, r"^v\d+\.\d+\.\d+-comments\.[1-9]\d*$")
+        base, edition = version.split("-comments.")
+        tag = f"comments-{base}-{edition}"
+        releases = "https://github.com/jinseguci/tg-channel-sync/releases"
+        download = f"{releases}/download/{tag}/tg-channel-sync-{version}-windows-x64.zip"
+        for name in ("README.md", "README_EN.md", f"docs/releases/{version}.md"):
+            with self.subTest(name=name):
+                text = (PROJECT_ROOT / name).read_text(encoding="utf-8")
+                self.assertIn(f"]({download})", text)
+                self.assertNotIn(f"tg-channel-sync-{version}-linux-x64.zip", text)
+                self.assertIn("Docker Compose", text)
+                if name.startswith("README"):
+                    self.assertIn(f"]({releases}/tag/{tag})", text)
+                else:
+                    self.assertIn(f"## 杏铃同步台 {version}", text)
+                    self.assertIn("### 稳定性与正确性", text)
+                    self.assertIn("### 界面与操作", text)
+                    self.assertIn("只补评论", text)
+
+    def test_upstream_release_docs_describe_native_downloads_without_legacy_packages(self):
+        # The upstream release keeps its own Windows and Linux archives and notes.
+        current = (PROJECT_ROOT / "VERSION").read_text(encoding="utf-8").strip()
+        version = current.partition("-comments.")[0]
         readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
         english_readme = (PROJECT_ROOT / "README_EN.md").read_text(encoding="utf-8")
         release_notes = (PROJECT_ROOT / f"docs/releases/{version}.md").read_text(encoding="utf-8")

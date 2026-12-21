@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · **English**
 
-**[Download the Windows x64 comment backup edition (ZIP)](https://github.com/jinseguci/tg-channel-sync/releases/download/comments-v0.6.2-1/tg-channel-sync-v0.6.2-comments-windows-x64.zip)** · [Release notes and SHA-256 checksums](https://github.com/jinseguci/tg-channel-sync/releases/tag/comments-v0.6.2-1) · [Comment backup guide](#back-up-channel-comments)
+**[Download the Windows x64 comment backup edition (ZIP)](https://github.com/jinseguci/tg-channel-sync/releases/download/comments-v0.6.2-2/tg-channel-sync-v0.6.2-comments.2-windows-x64.zip)** · [Release notes and SHA-256 checksums](https://github.com/jinseguci/tg-channel-sync/releases/tag/comments-v0.6.2-2) · [Comment backup guide](#back-up-channel-comments)
 
 ## Overview
 
@@ -25,7 +25,7 @@ JSON import has unresolved bugs. Validate a small batch before a larger migratio
 
 ### Windows x64 comment backup edition
 
-Extract the [Windows ZIP](https://github.com/jinseguci/tg-channel-sync/releases/download/comments-v0.6.2-1/tg-channel-sync-v0.6.2-comments-windows-x64.zip) to a writable folder and run the included `.exe`. No Python installation is required. The app still displays `v0.6.2`. Look for **Back up post comments** under **History sync → API copy**.
+Extract the [Windows ZIP](https://github.com/jinseguci/tg-channel-sync/releases/download/comments-v0.6.2-2/tg-channel-sync-v0.6.2-comments.2-windows-x64.zip) to a writable folder and run the included `.exe`. No Python installation is required. The app displays `v0.6.2-comments.2`. Look for **Back up post comments** under **History sync → API copy**.
 
 > [!IMPORTANT]
 > To keep existing progress, exit the old app, back up its entire folder, then place the new EXE alongside the existing `config.json` and `data/`. A fresh folder has no record of earlier copies and may produce duplicate posts. Never run two instances against the same database.
@@ -74,7 +74,7 @@ Comment backup is off by default. It runs only during manual channel-to-channel 
 3. Open **History sync → API copy**. Set both endpoints to **Channel / group** and enter the two **channel IDs**. The app finds the groups automatically. For a private post link such as `https://t.me/c/1234567890/123`, the channel ID is `-1001234567890`. To test a single post, set both message IDs to `123`. For an album, include its full ID range.
 4. Select **Back up post comments** and click **Start sync**. Media, files and reply relationships are enabled by default. You can optionally add the original author and time to text and captions. Check the resulting thread on the destination post.
 
-To pick up new comments, rerun a range that includes the older posts using the same database. Confirmed copies are skipped. Automatic sync does not monitor comments, and later edits and deletions are not mirrored. If a destination post has no discussion thread, the app logs an error. See the [detailed guide in Chinese](docs/comment-backup.md).
+To recover missing or new comments, keep the original database and enable **Back up post comments** and **Comments only**. Include complete albums in the selected range. This mode checks previously copied posts, skips confirmed comments and sends no channel posts. Turn off **Comments only** to resume normal backups. Automatic sync does not monitor comments, and later edits and deletions are not mirrored. If a destination post has no discussion thread, the app logs an error. See the [detailed guide in Chinese](docs/comment-backup.md).
 
 ## Python libraries
 
