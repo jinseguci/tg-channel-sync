@@ -2,24 +2,28 @@
 
 [简体中文](README.md) · [English](README_EN.md)
 
+**[下载 Windows x64 评论备份版（ZIP）](https://github.com/jinseguci/tg-channel-sync/releases/download/comments-v0.6.2-1/tg-channel-sync-v0.6.2-comments-windows-x64.zip)** · [发布说明与 SHA-256 校验值](https://github.com/jinseguci/tg-channel-sync/releases/tag/comments-v0.6.2-1) · [如何备份评论](#备份频道评论)
+
+本仓库基于 [RRHTY/tg-channel-sync](https://github.com/RRHTY/tg-channel-sync) v0.6.2 开发。复制频道历史帖子时，可以将评论中的文字、图片、视频和文件备份到目标频道对应帖子的评论区，也可以稍后补齐旧帖下的新评论。
+
 ## English overview
 
-tg-channel-sync is a self-hosted **Telegram channel forwarder and history migration tool** with a Web UI. It combines real-time channel sync and mirroring, many-to-many message routing, API-based history copying, Telegram Desktop JSON export restoration, and media download and re-upload. Native Windows x64 and Linux x64 builds run without installing Python; Docker Compose is also supported.
+tg-channel-sync is a self-hosted **Telegram channel forwarder and history migration tool** with a Web UI. It supports real-time mirroring, many-to-many routing, API history copy, Telegram Desktop JSON import and media re-upload. The comment backup edition is available as a [Windows x64 download](https://github.com/jinseguci/tg-channel-sync/releases/tag/comments-v0.6.2-1) or via Docker Compose.
 
-Configure Telegram access, mappings and filters, and monitor tasks and logs in your browser. History tasks can resume using stored progress, with best-effort album and reply handling and link rewriting for already synchronized messages. The Python backend uses **aiogram, Pyrofork, FastAPI and aiosqlite**. See the [English README](README_EN.md) for setup, dependencies and limitations.
+This fork adds **post comment backup** to API history copy. Rerun the same post range to pick up new comments on older posts. See the [English setup guide](README_EN.md#back-up-channel-comments).
 
 ## 中文介绍
 
-自托管的 Telegram 频道同步与历史迁移工具。提供 Web 控制台、Windows / Linux 原生发行包和 Docker 部署方式。
+自托管的 Telegram 频道同步与历史迁移工具。通过 Web 控制台配置同步规则、运行任务和查看日志。评论备份版提供 Windows x64 便携包，也可通过 Docker Compose 部署。
 
-[下载](https://github.com/RRHTY/tg-channel-sync/releases) · [使用指南](docs/usage.md) · [开发与构建](docs/development.md)
+[本仓库发布记录](https://github.com/jinseguci/tg-channel-sync/releases) · [使用指南](docs/usage.md) · [开发与构建](docs/development.md)
 
 ## 功能
 
 | 模式 | 用途 |
 | --- | --- |
 | 自动同步 | 频道、群组、收藏夹、个人和机器人私聊之间转发新消息，支持多对多映射和[私聊双向同步](docs/usage.md#收藏夹与私聊) |
-| API 复制 | 通过辅助账号复制指定范围内的历史消息 |
+| API 复制 | 通过辅助账号复制指定范围内的历史消息。频道之间可选[备份帖子评论](#备份频道评论)，按讨论串记录进度 |
 | 下载重传 | 下载媒体后重新上传，支持大文件和媒体组 |
 | JSON 导入 | 从 Telegram Desktop 单聊天导出的 `result.json` 和本地媒体恢复消息 |
 
@@ -33,25 +37,31 @@ JSON 导入仍有问题待修复，建议先验证少量消息。
 
 ## 快速开始
 
-### 原生版本
+### Windows x64 评论备份版
 
-从 [Releases](https://github.com/RRHTY/tg-channel-sync/releases) 下载对应压缩包，解压后运行，无需安装 Python。
+下载 [tg-channel-sync-v0.6.2-comments-windows-x64.zip](https://github.com/jinseguci/tg-channel-sync/releases/download/comments-v0.6.2-1/tg-channel-sync-v0.6.2-comments-windows-x64.zip)，解压到可写目录，双击包内的 `.exe`，无需安装 Python。程序内仍显示 `v0.6.2`，可在「历史同步 → API复制」中确认有「备份帖子评论」选项。
 
-- **Windows x64**：下载 `tg-channel-sync-v0.6.2-windows-x64.zip`，双击 `.exe`。
-- **Linux x64**：下载 `tg-channel-sync-v0.6.2-linux-x64.zip`，解压后执行：
+> [!IMPORTANT]
+> **沿用旧版进度**时，先退出旧程序并备份整个目录，再将新版 EXE 放入原目录，保留 `config.json` 和 `data/`。全新目录没有旧帖的同步记录，向同一频道重跑可能重复发帖。不要同时启动共用同一数据库的两个版本。
 
-  ```bash
-  cd tg-channel-sync-v0.6.2-linux-x64
-  chmod +x tg-channel-sync-v0.6.2-linux-x64
-  ./tg-channel-sync-v0.6.2-linux-x64
-  ```
+### Linux 与上游原版
+
+Linux 用户如需备份评论，请用下方 Docker Compose 命令构建本仓库。上游 [v0.6.2 原生发行包](https://github.com/RRHTY/tg-channel-sync/releases/tag/v0.6.2) 中的 `tg-channel-sync-v0.6.2-windows-x64.zip` 和 `tg-channel-sync-v0.6.2-linux-x64.zip` 均不含本次扩展。
+
+如需运行上游 Linux x64 原版，请先解压并在终端运行以下命令。
+
+```bash
+cd tg-channel-sync-v0.6.2-linux-x64
+chmod +x tg-channel-sync-v0.6.2-linux-x64
+./tg-channel-sync-v0.6.2-linux-x64
+```
 
 Linux 原生包要求 glibc ≥ 2.35，不支持 Alpine/musl。NAS 和服务器可使用 Docker Compose。
 
 ### Docker Compose
 
 ```bash
-git clone https://github.com/RRHTY/tg-channel-sync.git
+git clone https://github.com/jinseguci/tg-channel-sync.git
 cd tg-channel-sync
 touch config.json
 mkdir -p data temp
@@ -66,6 +76,19 @@ Windows 命令与持久化配置见[Docker 部署](docs/usage.md#docker-部署)�
 
 > [!WARNING]
 > Web 控制台没有内置鉴权。默认仅允许本机访问；远程使用需通过 VPN 或带鉴权的反向代理，勿直接暴露到公网。
+
+## 备份频道评论
+
+评论备份默认关闭，仅用于两个频道之间的 **历史同步 → API复制**。自动同步不会监听新评论。
+
+1. **准备讨论群。** 来源和目标频道都需要关联讨论群。请在复制帖子前给目标频道绑定讨论群，并确认群成员范围。评论由登录账号发到目标讨论群，群成员可以看到这些消息。
+2. **检查账号权限。** 在「设置 → Telegram 账号」登录能读取源帖、评论和媒体的账号。该账号还需要能在目标频道发帖、在目标讨论群发送消息和媒体。
+3. **填写频道和范围。** 来源、接收方均选「频道 / 群组」，填写两个**频道 ID**，程序会自动查找讨论群。例如，私有帖子链接 `https://t.me/c/1234567890/123` 对应频道 ID `-1001234567890`。试跑这条单帖时，起始和结束消息 ID 都填 `123`。相册请覆盖整组消息。
+4. **勾选「备份帖子评论」**，点击「开始同步」。默认包含媒体和文件，并尽量保留评论间的回复关系。可选在文字或媒体说明中附上原作者昵称和时间。完成后打开目标帖的评论区，核对内容和回复层级。
+
+**补齐新评论**时，保留原数据库，重新运行包含旧帖的消息范围。程序会跳过已成功复制的内容，并检查这些帖子下的新评论。已备份内容后续的编辑和删除不会同步。
+
+如果目标帖发布时尚未绑定讨论群，之后可能无法为它补发评论。程序找不到对应的讨论串时会记录错误。更多细节见[评论备份使用说明与常见问题](docs/comment-backup.md)。
 
 ## 核心 Python 依赖
 

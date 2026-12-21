@@ -1,17 +1,19 @@
 # tg-channel-sync · Telegram Channel Sync & History Migration
 
-[简体中文](README.md) · **English** · [Download](https://github.com/RRHTY/tg-channel-sync/releases)
+[简体中文](README.md) · **English**
+
+**[Download the Windows x64 comment backup edition (ZIP)](https://github.com/jinseguci/tg-channel-sync/releases/download/comments-v0.6.2-1/tg-channel-sync-v0.6.2-comments-windows-x64.zip)** · [Release notes and SHA-256 checksums](https://github.com/jinseguci/tg-channel-sync/releases/tag/comments-v0.6.2-1) · [Comment backup guide](#back-up-channel-comments)
 
 ## Overview
 
-tg-channel-sync is a self-hosted Telegram channel forwarder and history migration tool with a Web UI. Use it for real-time channel mirroring, copying existing messages, restoring a Telegram Desktop JSON export, or downloading and re-uploading media. Windows and Linux executables include the runtime; Docker Compose is available for servers and NAS deployments.
+tg-channel-sync is a self-hosted Telegram channel forwarder and history migration tool with a Web UI. This fork of [RRHTY/tg-channel-sync](https://github.com/RRHTY/tg-channel-sync) v0.6.2 adds comment backup. It copies comments and media into the discussion thread of each destination post and can pick up new replies on older posts.
 
 ## Features
 
 | Mode | Purpose |
 | --- | --- |
 | Automatic sync | Forward new messages between channels, groups, Saved Messages and private chats with people or bots. For two-way private sync, add a rule in each direction. |
-| API history copy | Copy a selected message range through a signed-in auxiliary Telegram account. |
+| API history copy | Copy a selected message range through a signed-in Telegram account. For channel-to-channel copies, you can also [back up post comments](#back-up-channel-comments). |
 | Media re-upload | Download media and upload it to the destination, including large files and media groups. |
 | JSON export restore | Import a single-chat `result.json` export from Telegram Desktop with its local media files. |
 
@@ -21,25 +23,31 @@ JSON import has unresolved bugs. Validate a small batch before a larger migratio
 
 ## Quick start
 
-### Windows / Linux
+### Windows x64 comment backup edition
 
-Download and extract the appropriate archive from [Releases](https://github.com/RRHTY/tg-channel-sync/releases). No Python installation is required.
+Extract the [Windows ZIP](https://github.com/jinseguci/tg-channel-sync/releases/download/comments-v0.6.2-1/tg-channel-sync-v0.6.2-comments-windows-x64.zip) to a writable folder and run the included `.exe`. No Python installation is required. The app still displays `v0.6.2`. Look for **Back up post comments** under **History sync → API copy**.
 
-- **Windows x64:** open the extracted `.exe`.
-- **Linux x64:** run the executable after granting execute permission:
+> [!IMPORTANT]
+> To keep existing progress, exit the old app, back up its entire folder, then place the new EXE alongside the existing `config.json` and `data/`. A fresh folder has no record of earlier copies and may produce duplicate posts. Never run two instances against the same database.
 
-  ```bash
-  cd tg-channel-sync-v0.6.2-linux-x64
-  chmod +x tg-channel-sync-v0.6.2-linux-x64
-  ./tg-channel-sync-v0.6.2-linux-x64
-  ```
+### Linux and upstream builds
+
+For comment backup on Linux, build this fork with Docker Compose below. The [upstream v0.6.2 Windows and Linux packages](https://github.com/RRHTY/tg-channel-sync/releases/tag/v0.6.2) do not include this feature.
+
+To run the upstream Linux build, extract the archive and run these commands.
+
+```bash
+cd tg-channel-sync-v0.6.2-linux-x64
+chmod +x tg-channel-sync-v0.6.2-linux-x64
+./tg-channel-sync-v0.6.2-linux-x64
+```
 
 The Linux executable requires **glibc ≥ 2.35**; Alpine/musl is unsupported. Use Docker Compose when appropriate for your server.
 
 ### Docker Compose
 
 ```bash
-git clone https://github.com/RRHTY/tg-channel-sync.git
+git clone https://github.com/jinseguci/tg-channel-sync.git
 cd tg-channel-sync
 touch config.json
 mkdir -p data temp
@@ -48,12 +56,25 @@ docker compose up -d --build
 
 For an existing installation, keep your current `config.json`. PowerShell commands and persistence settings are documented in the [usage guide (Chinese)](docs/usage.md#docker-部署).
 
+### First-time setup
+
 Open `http://127.0.0.1:8011` and configure a Bot Token. API history copy and media re-upload also require API ID, API Hash, and auxiliary-account login. Keep `config.json` and `data/` when moving an installation or making a backup.
 
 The UI supports English and Simplified Chinese. It uses the first supported browser language, falling back to English. Change it from the language icon beside GitHub, initial setup, or theme settings. Changes apply immediately and are remembered in your browser. Channel names, rule content, current message previews, and raw logs keep their original text.
 
 > [!WARNING]
 > The Web UI has no built-in authentication. Access is local-only by default. For remote access, use a VPN or an authenticated reverse proxy; do not expose the console directly to the public internet.
+
+## Back up channel comments
+
+Comment backup is off by default. It runs only during manual channel-to-channel history copies.
+
+1. Link a discussion group to each channel **before copying posts**. Check who can see the destination group. Your signed-in account will post the comments there.
+2. Sign in with an account that can read the source posts, comments and media, publish posts in the destination channel, and send messages and files in its discussion group.
+3. Open **History sync → API copy**. Set both endpoints to **Channel / group** and enter the two **channel IDs**. The app finds the groups automatically. For a private post link such as `https://t.me/c/1234567890/123`, the channel ID is `-1001234567890`. To test a single post, set both message IDs to `123`. For an album, include its full ID range.
+4. Select **Back up post comments** and click **Start sync**. Media, files and reply relationships are enabled by default. You can optionally add the original author and time to text and captions. Check the resulting thread on the destination post.
+
+To pick up new comments, rerun a range that includes the older posts using the same database. Confirmed copies are skipped. Automatic sync does not monitor comments, and later edits and deletions are not mirrored. If a destination post has no discussion thread, the app logs an error. See the [detailed guide in Chinese](docs/comment-backup.md).
 
 ## Python libraries
 
