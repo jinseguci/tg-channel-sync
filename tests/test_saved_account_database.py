@@ -9,6 +9,7 @@ from contextlib import ExitStack, closing
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
+from urllib.parse import unquote
 
 import database
 
@@ -245,7 +246,8 @@ class SavedAccountDatabaseTests(unittest.IsolatedAsyncioTestCase):
         reads = []
 
         def connect_read_only(path, *args, **kwargs):
-            if str(session).replace("\\", "/") in str(path).replace("\\", "/"):
+            # Path.as_uri() encodes non-ASCII project directories, including Windows paths.
+            if session.as_posix() in unquote(str(path)).replace("\\", "/"):
                 self.assertIn("mode=ro", str(path))
                 self.assertTrue(kwargs.get("uri"))
                 reads.append(path)
