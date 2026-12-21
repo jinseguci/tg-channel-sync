@@ -1,5 +1,12 @@
 window.TgcsLocales = window.TgcsLocales || {};
 window.TgcsLocales.en = {
+  "备份帖子评论": "Back up post comments",
+  "仅限已绑定讨论群的频道。重跑会补齐范围内旧帖的新评论。": "Both channels need linked discussion groups. Rerun the same range to include new comments on older posts.",
+  "评论由登录账号发到目标讨论群，群成员可见。请确认群权限和发送身份。": "Your signed-in account posts comments in the destination group. Check who can see them and your posting identity.",
+  "包含评论中的媒体和文件": "Include comment media and files",
+  "保留评论间的回复关系": "Preserve replies between comments",
+  "在文字或说明中附上原作者昵称和时间": "Add original author and time to text or captions",
+  "其中评论 · 成功 {sent} · 跳过 {skipped} · 失败 {failed} · 待核对 {unmapped} · 异常讨论串 {failed_batches}": "Comments included · Sent {sent} · Skipped {skipped} · Failed {failed} · Unconfirmed {unmapped} · Thread errors {failed_batches}",
   "来源": "Source",
   "选择来源和接收方，自动转发新消息。": "Choose a source and destination to forward new messages automatically.",
   "收藏夹": "Saved Messages",

@@ -110,6 +110,12 @@ async def _migrate_message_mappings(conn: aiosqlite.Connection) -> None:
 
 async def _ensure_supporting_tables(conn: aiosqlite.Connection) -> None:
     await conn.execute(
+        "CREATE TABLE IF NOT EXISTS comment_checkpoints ("
+        "source_group INTEGER NOT NULL, source_root INTEGER NOT NULL, "
+        "target_group INTEGER NOT NULL, target_root INTEGER NOT NULL, last_id INTEGER NOT NULL, "
+        "PRIMARY KEY(source_group, source_root, target_group, target_root))"
+    )
+    await conn.execute(
         "CREATE TABLE IF NOT EXISTS dialog_message_mappings ("
         "owner_user_id INTEGER NOT NULL, source_channel_id INTEGER NOT NULL, source_msg_id INTEGER NOT NULL, "
         "target_channel_id INTEGER NOT NULL, target_msg_id INTEGER NOT NULL, "

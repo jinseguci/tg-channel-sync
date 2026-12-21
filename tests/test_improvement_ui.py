@@ -19,6 +19,35 @@ for(const file of ['static/ui-components.js','static/app-methods.js','static/app
         result = subprocess.run([shutil.which('node'), '-e', setup + script], cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True, encoding='utf-8', timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_comment_options_default_off_presets_and_hidden_modes(self):
+        self.run_node(r'''
+const api=context.window.TgcsApi;
+api.buildFormData=x=>x;
+let submitted;
+api.postForm=async (url,data)=>{ submitted=data; return {}; };
+api.ensureSuccess=x=>x;
+const state={...context.window.TgcsAppMethods, syncPresets:[], syncStatus:{}, connectionState:'connected',
+  syncForm:app.data().syncForm, showToast(){}, handleApiError(error){throw error;}};
+const form=state.syncForm;
+assert.equal(form.sync_comments,'0');
+Object.assign(form,{sync_comments:'1',comment_media:'0',comment_replies:'0',comment_attribution:'1'});
+state.saveSyncPreset('comments');
+form.sync_comments='0'; state.loadSyncPreset('comments');
+assert.deepEqual([form.sync_comments,form.comment_media,form.comment_replies,form.comment_attribution],['1','0','0','1']);
+(async()=>{
+  form.force_send='1';
+  await state.startSync(form);
+  assert.equal(submitted.sync_comments,'1'); assert.equal(submitted.force_send,'0');
+  for (const change of [{mode:'clone'},{source_type:'private'},{target_type:'saved'}]) {
+    state.syncStatus={};
+    await state.startSync({...form,...change});
+    assert.equal(submitted.sync_comments,'0');
+  }
+  state.syncStatus={}; state.rememberSyncParams({mode:'api'}); state.restoreLastSyncParams();
+  assert.equal(form.sync_comments,'0');
+})().catch(e=>{ console.error(e); process.exitCode=1; });
+''')
+
     def test_named_presets_keep_independent_parameters_and_restore_without_sending(self):
         self.run_node(r'''
 const state = {...context.window.TgcsAppMethods, syncPresets:[], syncStarting:false, syncStatus:{is_syncing:false},

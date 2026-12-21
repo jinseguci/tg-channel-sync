@@ -82,7 +82,16 @@ async def start_sync(
     clone_fallback_to_user: str = Form("1"),
     target_type: str = Form("channel"),
     source_type: Annotated[Literal["channel", "saved", "private"], Form()] = "channel",
+    sync_comments: Annotated[bool, Form()] = False,
+    comment_attribution: Annotated[bool, Form()] = False,
+    comment_media: Annotated[bool, Form()] = True,
+    comment_replies: Annotated[bool, Form()] = True,
 ):
+    if sync_comments:
+        if mode != "api" or source_type != "channel" or target_type != "channel":
+            return {"status": "error", "message": "评论备份仅支持频道之间的 API 复制"}
+        if force_send == "1":
+            return {"status": "error", "message": "备份评论时请关闭重新发送，避免评论关联到重复帖子"}
     if mode == "json":
         source_type = "channel"
     if source_type == "saved":
@@ -173,6 +182,8 @@ async def start_sync(
         clone_fallback_to_user == "1",
         target_type,
         account=account, owner=owner,
+        **({"comment_options": {"media": comment_media, "replies": comment_replies,
+                                 "attribution": comment_attribution}} if sync_comments else {}),
         **({"json_data": json_data} if mode == "json" else {}),
     )
 

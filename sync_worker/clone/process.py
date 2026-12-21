@@ -76,6 +76,7 @@ from .helpers import (
     _is_topics_parse_error,
     _parse_retry_after_seconds,
 )
+from .comments import CommentBackup, CommentDestination
 from ..json_import import process_json_sync
 from ..runtime.result import SyncResult
 from ..rich_messages.history import is_unreadable_media, copy_unreadable_history_message
@@ -383,6 +384,7 @@ async def sync_single_message(
     source_username_override: str | None = None,
     chat_id: int | None = None,
     _state_checked: bool = False,
+    comment: CommentDestination | None = None,
 ):
     # chat_id 为实际发送目的地（收藏夹目标 = 当前辅助账号 own id），target_id 为 DB 键
     # （收藏夹目标 = sentinel -1）。普通频道目标二者相同，缺省时回退 target_id。
@@ -406,14 +408,20 @@ async def sync_single_message(
     if should_skip or (not has_media and not new_html.strip()):
         return SYNC_RESULT_SKIPPED
     try:
-        if not _state_checked and await update_state_and_check_skip(source_id, target_id, msg.id, new_html[:50] or "[媒体]", force_send=force_send):
+        if not _state_checked and await update_state_and_check_skip(
+            source_id, target_id, msg.id, new_html[:50] or "[媒体]", force_send=force_send,
+            comment=comment is not None,
+        ):
             return SYNC_RESULT_SKIPPED
     except SyncDeliveryPendingError as exc:
         return await _report_pending_delivery(mode, source_id, target_id, exc.msg_ids, "上次发送结果待确认，已阻止自动重发")
     delivery = DeliveryGuard(source_id, target_id, [msg.id], force_send)
     app, bot = delivery.wrap_client(app), delivery.wrap_client(bot)
 
-    reply_to_id = await resolve_reply_target(source_id, target_id, get_reply_source_msg_id(msg, mode), mode.upper(), msg.id)
+    if comment:
+        reply_to_id, quote_data = comment.reply_id, None
+    else:
+        reply_to_id = await resolve_reply_target(source_id, target_id, get_reply_source_msg_id(msg, mode), mode.upper(), msg.id)
     link_context = await build_link_rewrite_context(
         bot_engine.aiogram_bot,
         source_id,
@@ -422,6 +430,8 @@ async def sync_single_message(
     )
     new_html, rewrite_count = await rewrite_message_links(new_html, source_id, link_context)
     new_html = _normalize_sync_html(mode, new_html)
+    if comment:
+        new_html = comment.decorate(msg, new_html)
     media_has_spoiler = has_media_spoiler(msg, msg_type, mode)
     text_has_spoiler = has_text_spoiler(msg, new_html)
     if rewrite_count:
@@ -753,12 +763,14 @@ async def sync_media_group(
     source_username_override: str | None = None,
     chat_id: int | None = None,
     outcome: SyncResult | None = None,
+    comment: CommentDestination | None = None,
 ):
     pending = []
     unconfirmed = []
     for item in group:
         try:
-            if await update_state_and_check_skip(source_id, target_id, item.id, "[媒体组]", force_send=force_send):
+            if await update_state_and_check_skip(source_id, target_id, item.id, "[媒体组]",
+                                                 force_send=force_send, comment=comment is not None):
                 if outcome is not None:
                     outcome.record(SYNC_RESULT_SKIPPED)
             else:
@@ -779,6 +791,7 @@ async def sync_media_group(
         result = SYNC_RESULT_SKIPPED
     else:
         common_kwargs = {
+            "comment": comment,
             "hash_perturb": hash_perturb,
             "clone_fallback_to_user": clone_fallback_to_user,
             "include_external_source_header": include_external_source_header,
@@ -804,15 +817,18 @@ async def sync_media_group(
 async def _send_media_group(
     mode, sender, app, bot, source_id, target_id, group, safe_delay, force_send,
     hash_perturb=False, clone_fallback_to_user=True, include_external_source_header=False,
-    source_username_override=None, chat_id=None,
+    source_username_override=None, chat_id=None, comment=None,
 ):
     if chat_id is None:
         chat_id = target_id
     delivery = DeliveryGuard(source_id, target_id, [item.id for item in group], force_send)
     app, bot = delivery.wrap_client(app), delivery.wrap_client(bot)
 
-    reply_to_id = await resolve_reply_target(source_id, target_id, get_reply_source_msg_id(group[0], mode), mode.upper(), group[0].id)
-    quote_data = get_quote_payload(group[0])
+    if comment:
+        reply_to_id, quote_data = comment.reply_id, None
+    else:
+        reply_to_id = await resolve_reply_target(source_id, target_id, get_reply_source_msg_id(group[0], mode), mode.upper(), group[0].id)
+        quote_data = get_quote_payload(group[0])
     rewritten_captions, captions_changed, caption_rewrite_count = await rewrite_media_group_captions(
         source_id,
         target_id,
@@ -820,6 +836,11 @@ async def _send_media_group(
         source_username_override=source_username_override,
         include_external_source_header=include_external_source_header,
     )
+    if comment and comment.attribution:
+        index = next((i for i, caption in enumerate(rewritten_captions) if caption), 0)
+        original = rewritten_captions[index]
+        rewritten_captions[index] = comment.decorate(group[index], original)
+        captions_changed |= original != rewritten_captions[index]
     spoiler_flags = []
     for item in group:
         item_type, _ = get_msg_meta(item, mode)
@@ -1274,6 +1295,7 @@ async def process_master_sync(
     target_type: str = "channel",
     *,
     json_data: dict | None = None,
+    comment_options: dict | None = None,
 ):
     outcome = SyncResult()
     error = ""
@@ -1285,6 +1307,7 @@ async def process_master_sync(
                 json_path, force_send, json_source_username, json_media_group_window_seconds,
                 hash_perturb, clone_fallback_to_user, target_type, outcome,
                 json_data=json_data,
+                comment_options=comment_options,
             )
     except asyncio.CancelledError:
         stopped = True
@@ -1292,13 +1315,21 @@ async def process_master_sync(
         if not (sync_state["stop_requested"] and str(exc) == "STOP_REQUESTED"):
             error = str(exc) or type(exc).__name__
     finally:
+        comments = sync_state.get("comments") if comment_options is not None else None
+        if comments:
+            for field, value in comments.items():
+                setattr(outcome, field, getattr(outcome, field) + value)
         result = outcome.snapshot(error=error, stopped=stopped or bool(sync_state.get("stop_requested")))
+        if comments:
+            result["comments"] = comments
         sync_state["result"] = result
         try:
             summary = (
                 f"{result['label']}：{mode.upper()} | 成功 {outcome.sent} | 跳过 {outcome.skipped} | "
                 f"失败 {outcome.failed} | 待核对 {outcome.unmapped} | 读取失败批次 {outcome.failed_batches}"
             )
+            if comments:
+                summary += f" | 其中评论成功 {comments['sent']}，失败 {comments['failed']}，异常讨论串 {comments['failed_batches']}"
             if error:
                 summary += f" | {error}"
             await db.add_log("INFO" if result["status"] in {"completed", "stopped"} else "ERROR", summary)
@@ -1310,7 +1341,7 @@ async def _run_master_sync(
     mode, sender, source_id_raw, target_id_raw, delay, start_id, end_id,
     json_path, force_send, json_source_username, json_media_group_window_seconds,
     hash_perturb, clone_fallback_to_user, target_type, outcome,
-    *, json_data=None,
+    *, json_data=None, comment_options=None,
 ):
     safe_delay = max(0.5, float(delay))
     if mode == "api":
@@ -1349,6 +1380,13 @@ async def _run_master_sync(
             chat_id = None
     except Exception as exc:
         raise RuntimeError(format_channel_check_error(exc)) from exc
+
+    comments = None
+    if comment_options is not None:
+        if mode != "api" or target_type != "channel" or force_send:
+            raise ValueError("评论备份仅支持关闭强制重发的频道 API 复制")
+        comments = CommentBackup(bot_engine.pyro_user_app, source_id, target_id, settings, safe_delay, comment_options)
+        await comments.prepare()
 
     if mode == "clone":
         await clear_temp_dir_files()
@@ -1405,6 +1443,9 @@ async def _run_master_sync(
                         chat_id=chat_id,
                         outcome=outcome,
                     )
+                if (comments and not sync_state["stop_requested"]
+                        and result in (SYNC_RESULT_SENT_MAPPED, SYNC_RESULT_SKIPPED)):
+                    await comments.after_post(group)
         else:
             await process_json_sync(
                 sender,

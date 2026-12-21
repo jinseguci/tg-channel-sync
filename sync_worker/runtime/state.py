@@ -190,6 +190,7 @@ def start_sync_session(
             "total": 0,
             "stop_requested": False,
             "result": None,
+            "comments": None,
             "force_send": force_send,
             "hash_perturb": hash_perturb,
             "clone_fallback_to_user": clone_fallback_to_user,
@@ -202,15 +203,18 @@ def finish_sync_session() -> None:
     sync_state["stop_requested"] = False
 
 
-async def update_state_and_check_skip(source_id, target_id, msg_id, text, force_send=False, owner_user_id=None):
-    sync_state["current"] += 1
-    sync_state["current_link"] = f"t.me/c/{str(source_id)[4:]}/{msg_id}" if str(source_id).startswith("-100") else ""
-    sync_state["current_text"] = text
+async def update_state_and_check_skip(source_id, target_id, msg_id, text, force_send=False, owner_user_id=None,
+                                      *, comment=False):
+    if not comment:
+        sync_state["current"] += 1
+        sync_state["current_link"] = f"t.me/c/{str(source_id)[4:]}/{msg_id}" if str(source_id).startswith("-100") else ""
+        sync_state["current_text"] = text
     if not force_send:
         if await db.get_message_delivery(source_id, msg_id, target_id, owner_user_id=owner_user_id):
             raise SyncDeliveryPendingError(source_id, target_id, [msg_id])
         if await db.is_message_synced(source_id, msg_id, target_id):
-            sync_state["skipped"] += 1
+            if not comment:
+                sync_state["skipped"] += 1
             mode_label = sync_state.get("mode", "SYNC") or "SYNC"
             source_label = source_id if source_id else "JSON"
             await db.add_msg_log(f"{mode_label}_SKIP_DUP", f"源:[{source_label}] 消息ID:{msg_id} | 已命中重复检查，跳过发送")

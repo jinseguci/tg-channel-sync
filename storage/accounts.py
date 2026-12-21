@@ -12,6 +12,16 @@ from storage.connection import (
 _dialog_owner = ContextVar("dialog_owner", default=0)
 
 
+def comment_thread_scope(target_root_id: int):
+    """同一讨论群可有多份备份。负值为目标帖讨论根 ID，与正值的私聊账号隔离。
+
+    目标群 ID 本身已是映射及发送回执主键的一部分。
+    """
+    if target_root_id <= 0:
+        raise ValueError("无效的讨论根消息 ID")
+    return dialog_scope(-target_root_id)
+
+
 @contextmanager
 def dialog_scope(owner_id):
     # 私聊消息 ID 只在当前账号内有效，不能与并行的 Bot 投递共用去重记录。

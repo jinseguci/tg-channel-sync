@@ -24,6 +24,7 @@ from storage.schema import (
     init_db,
 )
 from storage.accounts import (
+    comment_thread_scope,
     dialog_scope,
     get_mapping_owner_id,
     clear_saved_message_account,
@@ -45,6 +46,8 @@ from storage.mappings import (
     update_public_user_poll_position,
 )
 from storage.deliveries import (
+    get_comment_checkpoint,
+    save_comment_checkpoint,
     get_dialog_output_ids,
     MessageDeliveryPendingError,
     save_msg_mapping,

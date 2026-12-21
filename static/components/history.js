@@ -6,6 +6,9 @@ const SyncPanel = {
   props:["status","form","stopping","starting","userAuth","hasLastParams","connected","presets"],
   data(){ return { hashPerturbByMode:{ clone:null, json:null }, presetName:'', selectedPreset:'' }; },
   computed:{
+    canCopyComments(){ return this.form.mode === "api" && this.form.source_type === "channel" && this.form.target_type === "channel"; },
+    commentsEnabled(){ return this.canCopyComments && this.form.sync_comments === "1"; },
+    commentStats(){ return this.status.is_syncing ? this.status.comments : this.status.result?.comments; },
     modeLabel(){ return {api:'API复制', clone:'下载重传', json:'导入聊天记录', public:'公开频道同步', dialog:'自动同步'}[String(this.status.mode || '').toLowerCase()] || ''; },
     supportsSenderOptions(){ return (this.form.mode === "json" || (this.form.mode === "clone" && this.form.source_type === "channel")) && this.form.target_type === "channel"; },
     supportsHashPerturb(){ return this.form.mode === "json" || this.form.mode === "clone"; },
@@ -49,9 +52,19 @@ const SyncPanel = {
         <sender-identity-options v-if="supportsSenderOptions" :sender="form.sender" :fallback-value="form.clone_fallback_to_user" :show-hash-option="supportsHashPerturb" :hash-value="form.hash_perturb" fallback-true-value="1" fallback-false-value="0" hash-true-value="1" hash-false-value="0" @update:sender="form.sender = $event" @update:fallback="form.clone_fallback_to_user = $event" @update:hash="form.hash_perturb = $event"></sender-identity-options>
         <div v-if="form.mode === 'json'" class="form-row"><field-group label="来源频道用户名（可选）"><input v-model="form.json_source_username" :placeholder="$t('@username，用于链接改写')" class="input-box"></field-group><field-group label="相隔多少秒以内的消息合成相册"><input v-model="form.json_media_group_window_seconds" type="number" min="1" step="1" class="input-box"></field-group></div>
         <field-group label="每条消息间隔（秒）"><input v-model="form.delay" type="number" step="0.5" min="0.5" class="input-box"></field-group>
-        <label class="choice-card"><input type="checkbox" v-model="form.force_send" true-value="1" false-value="0"><span class="choice-copy-inline"><span class="choice-title">{{ $t('重新发送已同步的消息') }}</span><span class="choice-description">{{ $t('会产生重复消息') }}</span></span></label>
+        <template v-if="canCopyComments">
+          <label class="choice-card"><input type="checkbox" v-model="form.sync_comments" true-value="1" false-value="0" @change="form.force_send='0'"><span class="choice-copy-inline"><span class="choice-title">{{ $t('备份帖子评论') }}</span><span class="choice-description">{{ $t('仅限已绑定讨论群的频道。重跑会补齐范围内旧帖的新评论。') }}</span></span></label>
+          <div v-if="commentsEnabled" class="form-stack">
+            <p class="inline-warning">{{ $t('评论由登录账号发到目标讨论群，群成员可见。请确认群权限和发送身份。') }}</p>
+            <label class="identity-option"><input type="checkbox" v-model="form.comment_media" true-value="1" false-value="0">{{ $t('包含评论中的媒体和文件') }}</label>
+            <label class="identity-option"><input type="checkbox" v-model="form.comment_replies" true-value="1" false-value="0">{{ $t('保留评论间的回复关系') }}</label>
+            <label class="identity-option"><input type="checkbox" v-model="form.comment_attribution" true-value="1" false-value="0">{{ $t('在文字或说明中附上原作者昵称和时间') }}</label>
+          </div>
+        </template>
+        <label v-if="!commentsEnabled" class="choice-card"><input type="checkbox" v-model="form.force_send" true-value="1" false-value="0"><span class="choice-copy-inline"><span class="choice-title">{{ $t('重新发送已同步的消息') }}</span><span class="choice-description">{{ $t('会产生重复消息') }}</span></span></label>
       </div></div>
     </fieldset>
+    <p v-if="commentStats" class="text-sm" role="status">{{ $t('其中评论 · 成功 {sent} · 跳过 {skipped} · 失败 {failed} · 待核对 {unmapped} · 异常讨论串 {failed_batches}', commentStats) }}</p>
 <div class="sync-action-row">    <div v-if="status.is_syncing || status.result" class="progress-shell"><template v-if="status.is_syncing"><div class="sync-progress-meta mb-2 flex justify-between text-xs font-semibold"><span>{{ $t(modeLabel) }}</span><span>{{ status.current }} / {{ status.total }}</span></div><div class="sync-progress-track mb-3"><div class="sync-progress-value" :style="{ width: (status.total > 0 ? status.current / status.total * 100 : 0) + '%' }"></div></div><p class="break-all text-xs text-slate-500">{{ status.current_text ? status.current_text : $t('已跳过 {count} 条', { count:status.skipped || 0 }) }}</p></template><div v-else-if="status.result" role="status" class="text-sm"><p>{{ $t('{result} · 成功 {sent} · 跳过 {skipped} · 失败 {failed}', { result:$t(status.result.label), sent:status.result.sent, skipped:status.result.skipped, failed:status.result.failed }) }}</p><p v-if="status.result.unmapped" class="text-amber-700">{{ $t('{count} 条无法确认是否发送成功；再次运行可能重复发送。', { count:status.result.unmapped }) }}</p><p v-if="status.result.failed_batches" class="text-amber-700">{{ $t('{count} 批消息读取失败，详见日志。', { count:status.result.failed_batches }) }}</p><p v-if="status.result.error" class="break-all text-red-600">{{ $tm(status.result.error) }}</p></div><div v-else class="flex min-h-[56px] items-center text-xs text-slate-400">{{ $t('等待任务') }}</div></div>
 <div class="sync-submit">    <button v-if="!status.is_syncing" type="button" :disabled="starting || !connected" @click="$emit('start', form)" class="btn-primary">{{ $t(starting ? '启动中…' : (!connected ? '等待连接恢复' : '开始同步')) }}</button><button v-else-if="stopping" type="button" class="btn-primary !bg-red-600">{{ $t('正在停止') }}<span class="dot-anim"></span></button><button v-else type="button" :disabled="!connected" @click="$emit('stop')" class="btn-primary !bg-red-600">{{ $t('停止同步') }}</button>
 </div></div>  </div>`

@@ -15,6 +15,23 @@ from storage.accounts import (
 )
 
 
+async def get_comment_checkpoint(source_group, source_root, target_group, target_root):
+    row = await _fetchone(
+        "SELECT last_id FROM comment_checkpoints WHERE source_group=? AND source_root=? "
+        "AND target_group=? AND target_root=?", (source_group, source_root, target_group, target_root),
+    )
+    return row[0] if row else 0
+
+
+async def save_comment_checkpoint(source_group, source_root, target_group, target_root, last_id):
+    await _execute(
+        "INSERT INTO comment_checkpoints VALUES (?, ?, ?, ?, ?) "
+        "ON CONFLICT(source_group, source_root, target_group, target_root) "
+        "DO UPDATE SET last_id=MAX(last_id, excluded.last_id)",
+        (source_group, source_root, target_group, target_root, last_id), commit=True,
+    )
+
+
 class MessageDeliveryPendingError(RuntimeError):
     def __init__(self, source_id: int, target_id: int, msg_ids: list[int]):
         self.source_id = source_id
